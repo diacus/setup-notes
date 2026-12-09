@@ -1,0 +1,85 @@
+#+title: KDE Plasma Settings
+
+* Lock Screen
+
+** Unlocking does nothing
+
+After the screen locks for inactivity and the monitor wakes, the lock screen
+may accept the password (the field fills with dots) but =Enter= and the submit
+button do nothing: the field is not cleared and no authentication is
+attempted, so the password can never succeed. This is a
+[[https://bugs.kde.org/show_bug.cgi?id=494927][Qt 6.8 QML regression in the
+lock screen]], tracked in
+[[https://bugs.kde.org/show_bug.cgi?id=494804][bug 494804]] and reported
+again as [[https://bugs.kde.org/show_bug.cgi?id=495396][bug 495396]]; it is
+not a password problem. On this machine it showed up with Plasma 6.3.6,
+kscreenlocker 6.3.5 and Qt 6.8.2.
+
+** Recovering from a TTY
+
+Switch to a virtual terminal (e.g. =Ctrl+Alt+F3=) and unlock the graphical
+session from there. Find its id with =loginctl list-sessions=: the graphical
+session is the one whose =TTY= is a =tty= (e.g. =tty2=), as opposed to the
+terminal you are typing in.
+
+#+begin_src shell :var SESSION="3"
+loginctl unlock-session $SESSION
+#+end_src
+
+If the session stays locked, killing the greeter makes ksmserver start a
+fresh one, which normally accepts the password again:
+
+#+begin_src shell
+pkill -f kscreenlocker_greet
+#+end_src
+
+Note: wake the screen with a key press rather than with the mouse; the mouse
+is a known trigger for the failure.
+
+** Mitigation
+
+Set =QV4_GC_TIMELIMIT=0= for the session. The greeter inherits the
+environment of =ksmserver=, which inherits it from =startplasma=; on Debian,
+SDDM starts the session through =/usr/share/sddm/scripts/Xsession=, which
+sources =$HOME/.xsessionrc= before =exec=-ing the session command. Doing it
+there is a user-level override, needs no root and takes effect on the next
+login.
+
+#+begin_src conf
+# ~/.xsessionrc
+export QV4_GC_TIMELIMIT=0
+#+end_src
+
+The line can be appended without clobbering an existing file:
+
+#+begin_src shell
+grep -qxF 'export QV4_GC_TIMELIMIT=0' "$HOME/.xsessionrc" 2>/dev/null \
+    || printf '%s\n' 'export QV4_GC_TIMELIMIT=0' >> "$HOME/.xsessionrc"
+#+end_src
+
+After the next login, verify that the session manager received it:
+
+#+begin_src shell :results drawer
+tr '\0' '\n' < /proc/$(pgrep -x ksmserver)/environ | grep QV4_GC_TIMELIMIT
+#+end_src
+
+This is a workaround, not a fix: it removes the QV4 garbage collector time
+budget, so brief UI/QML jank is possible. Drop the line (or the file) once a
+Qt update that fixes the bug is available. These steps apply to the X11
+session started by SDDM; a Wayland session does not read =~/.xsessionrc=.
+
+** Keyboard layout
+
+A non-default layout being active when the screen locks is a separate known
+complication ([[https://bugs.kde.org/show_bug.cgi?id=488268][bug 488268]]):
+the lock screen does not offer layout switching. On this machine a second
+layout (=LayoutList=us,us=, =VariantList=,intl=) was active when the failure
+above happened, but it could not be reproduced as its cause, so switching
+back to the primary layout before locking is only a cheap precaution.
+
+* References
+
+- [[https://bugs.kde.org/show_bug.cgi?id=494927][Bug 494927: lock screen authentication silently fails (Qt 6.8)]]
+- [[https://bugs.kde.org/show_bug.cgi?id=494804][Bug 494804: Qt 6.8 QML regression (fixed)]]
+- [[https://bugs.kde.org/show_bug.cgi?id=495396][Bug 495396: Enter/submit do not unlock, kill kscreenlocker_greet from a VT]]
+- [[https://bugs.kde.org/show_bug.cgi?id=488268][Bug 488268: no keyboard layout switching on the lock screen]]
