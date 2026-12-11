@@ -77,6 +77,53 @@ layout (=LayoutList=us,us=, =VariantList=,intl=) was active when the failure
 above happened, but it could not be reproduced as its cause, so switching
 back to the primary layout before locking is only a cheap precaution.
 
+* GTK Application Style
+
+** GTK applications ignore the Nord color scheme
+
+GTK applications such as Transmission Remote render with the light Adwaita
+theme while Plasma uses a Nord color scheme. The GTK theme is not derived
+from the Plasma color scheme: it is exported to GTK through XSETTINGS by
+=xsettingsd=, which the =gtkconfig= kded module of =kde-config-gtk-style=
+starts and drives. In this session both =~/.config/gtk-3.0/settings.ini= and
+=~/.config/xsettingsd/xsettingsd.conf= had =gtk-theme-name=Default= (or
+=Net/ThemeName "Default"=). No theme named =Default= is installed, so GTK
+fell back to Adwaita even though the dark preference was enabled.
+
+The Nord GTK theme is installed in =~/.themes/Nordic-darker=, with
+=gtk-2.0=, =gtk-3.0= and =gtk-4.0= directories. Note that =~/.themes/Nordic=
+and =~/.themes/Nordic-Darker= are icon themes for the Nordic GTK theme, not
+GTK themes themselves, so they must not be selected as the GTK theme.
+
+** Selecting the theme
+
+Use the kded module rather than editing the files by hand. This is what the
+*GNOME/GTK Application Style* page of System Settings → Application Style
+(=kcmshell6 kcm_style=) calls, and it keeps GTK 2, GTK 3, GTK 4 and
+XSETTINGS consistent.
+
+#+begin_src shell
+qdbus6 org.kde.kded6 /GtkConfig \
+    org.kde.GtkConfig.setGtkTheme Nordic-darker
+#+end_src
+
+Running GTK applications restyle immediately. The module writes
+=~/.gtkrc-2.0=, both =~/.config/gtk-{3,4}.0/settings.ini=, the GNOME
+=gtk-theme= GSettings key and =~/.config/xsettingsd/xsettingsd.conf=, then
+reloads =xsettingsd= with =SIGHUP= (starting it if it is not running).
+
+Verify:
+
+#+begin_src shell
+qdbus6 org.kde.kded6 /GtkConfig org.kde.GtkConfig.gtkTheme
+grep -H gtk-theme-name ~/.config/gtk-{3,4}.0/settings.ini
+grep 'Net/ThemeName' ~/.config/xsettingsd/xsettingsd.conf
+#+end_src
+
+Editing only =settings.ini= is not enough while a session is running: GTK
+takes the theme from XSETTINGS, and nothing re-reads the file until the
+next color scheme change.
+
 * References
 
 - [[https://bugs.kde.org/show_bug.cgi?id=494927][Bug 494927: lock screen authentication silently fails (Qt 6.8)]]
